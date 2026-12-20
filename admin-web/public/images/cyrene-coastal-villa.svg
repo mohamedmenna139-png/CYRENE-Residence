@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+<defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#b9d9df"/><stop offset=".58" stop-color="#e7e3d4"/><stop offset="1" stop-color="#f2e7d4"/>
+  </linearGradient>
+  <linearGradient id="sea" x1="0" y1="0" x2=".15" y2="1">
+    <stop offset="0" stop-color="#4d9da8"/><stop offset=".42" stop-color="#247887"/><stop offset="1" stop-color="#123e55"/>
+  </linearGradient>
+  <linearGradient id="shore" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#d8c8a7"/><stop offset="1" stop-color="#a99576"/>
+  </linearGradient>
+  <linearGradient id="villa" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#fffaf0"/><stop offset="1" stop-color="#d7c9b2"/>
+  </linearGradient>
+  <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#d8f0ed" stop-opacity=".85"/><stop offset="1" stop-color="#6b9fa4" stop-opacity=".55"/>
+  </linearGradient>
+  <filter id="blur"><feGaussianBlur stdDeviation="18"/></filter>
+  <filter id="soft"><feGaussianBlur stdDeviation="5"/></filter>
+</defs>
+<!-- sky and warm coastal haze -->
+<rect width="1920" height="1080" fill="url(#sky)"/>
+<circle cx="1390" cy="205" r="105" fill="#fff2cf" opacity=".48" filter="url(#blur)"/>
+<circle cx="1390" cy="205" r="54" fill="#fff4d9" opacity=".7"/>
+<path d="M0 335 C260 285 450 330 700 300 S1190 280 1450 315 S1740 280 1920 310 L1920 500 L0 500Z" fill="#fff" opacity=".16"/>
+<!-- distant coast -->
+<path d="M0 405 C260 370 450 385 650 405 C850 430 1030 398 1200 388 C1430 370 1620 392 1920 350 L1920 510 L0 510Z" fill="#8da9a0" opacity=".42"/>
+<!-- sea -->
+<path d="M0 440 C250 420 460 445 690 430 C980 410 1160 445 1390 420 C1600 398 1760 420 1920 395 L1920 1080 L0 1080Z" fill="url(#sea)"/>
+<!-- distant sea glints -->
+<g fill="none" stroke="#d9eee8" stroke-linecap="round" opacity=".34">
+ <path d="M110 500h210 M420 475h135 M720 505h260 M1110 475h170 M1430 510h310" stroke-width="3"/>
+ <path d="M250 560h180 M590 545h110 M890 575h190 M1290 548h150 M1600 570h220" stroke-width="2"/>
+ <path d="M80 650h280 M510 625h180 M820 670h270 M1220 630h190 M1530 680h260" stroke-width="2"/>
+</g>
+<!-- soft foreground waves -->
+<g fill="none" stroke="#b9e0d9" stroke-linecap="round" opacity=".24">
+ <path d="M-40 770 C180 730 300 805 520 765 S850 735 1050 780 S1390 810 1600 765 S1830 735 1980 770" stroke-width="7"/>
+ <path d="M-30 850 C180 815 340 875 540 845 S900 820 1110 860 S1450 890 1660 845 S1860 825 1980 850" stroke-width="5"/>
+ <path d="M-20 960 C200 920 390 980 590 950 S920 930 1150 970 S1500 990 1710 950 S1880 935 1970 955" stroke-width="4"/>
+</g>
+<!-- sandy coast shelf -->
+<path d="M0 1080 L0 875 C180 850 310 865 455 905 C590 942 690 1000 850 1080Z" fill="url(#shore)" opacity=".72"/>
+<!-- villa on right -->
+<g transform="translate(1110 250)">
+ <path d="M70 270 L310 95 L560 260 L560 585 L70 585Z" fill="url(#villa)" stroke="#b9aa91" stroke-width="5"/>
+ <path d="M25 275 L310 65 L595 275" fill="none" stroke="#f9f4e9" stroke-width="24" stroke-linejoin="round"/>
+ <path d="M70 275 L310 105 L560 275" fill="#d5c6ac" opacity=".55"/>
+ <rect x="110" y="325" width="120" height="150" rx="3" fill="url(#glass)" stroke="#f8f1e3" stroke-width="12"/>
+ <rect x="270" y="325" width="120" height="150" rx="3" fill="url(#glass)" stroke="#f8f1e3" stroke-width="12"/>
+ <rect x="430" y="325" width="90" height="150" rx="3" fill="url(#glass)" stroke="#f8f1e3" stroke-width="12"/>
+ <path d="M90 510 H545" stroke="#b9a98e" stroke-width="10"/>
+ <path d="M40 585 H610" stroke="#e9ddc9" stroke-width="20"/>
+ <rect x="190" y="510" width="245" height="75" fill="#d7c8af"/>
+ <path d="M210 585 V530 Q310 430 410 530 V585" fill="#8b9e95" opacity=".45"/>
+ <rect x="0" y="590" width="660" height="18" fill="#e9ddc9"/>
+</g>
+<!-- terrace / infinity pool foreground -->
+<path d="M990 875 C1180 830 1450 825 1920 860 L1920 1080 L940 1080Z" fill="#d7cbb8" opacity=".66"/>
+<path d="M1110 910 C1340 875 1640 885 1920 915 L1920 1080 L1110 1080Z" fill="#397f89" opacity=".55"/>
+<path d="M1150 940 C1390 915 1650 920 1920 950" fill="none" stroke="#d5eeea" stroke-width="8" opacity=".45"/>
+<!-- palm tree silhouette left -->
+<g fill="none" stroke="#315b50" stroke-linecap="round">
+ <path d="M185 1080 C210 820 205 570 265 360" stroke-width="24"/>
+ <path d="M265 360 C140 250 40 270 18 330 C112 315 175 352 265 360" stroke-width="17"/>
+ <path d="M265 360 C145 175 85 145 50 170 C135 215 190 290 265 360" stroke-width="17"/>
+ <path d="M265 360 C230 165 270 95 315 80 C292 190 292 270 265 360" stroke-width="17"/>
+ <path d="M265 360 C360 175 455 145 495 185 C405 215 340 300 265 360" stroke-width="17"/>
+ <path d="M265 360 C405 270 500 300 525 350 C425 320 340 345 265 360" stroke-width="17"/>
+ <path d="M265 360 C120 365 65 425 75 465 C160 410 210 395 265 360" stroke-width="15"/>
+</g>
+<g fill="#416e5d" opacity=".85">
+ <ellipse cx="220" cy="345" rx="26" ry="15"/><ellipse cx="275" cy="330" rx="24" ry="14"/>
+</g>
+<!-- small planted coastal greenery -->
+<g fill="#547b62" opacity=".65">
+ <path d="M0 1000 Q80 870 135 1000 Q190 870 245 1020 Q300 900 350 1080Z"/>
+ <path d="M1750 1080 Q1785 950 1830 1080 Q1870 920 1920 1080Z"/>
+</g>
+<!-- subtle warm foreground haze -->
+<rect width="1920" height="1080" fill="#e7e4d7" opacity=".045"/>
+</svg>

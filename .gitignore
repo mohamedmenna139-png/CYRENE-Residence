@@ -1,0 +1,14 @@
+node_modules/
+.next/
+dist/
+.env*
+uploads/
+backups/
+*.log
+*.backup
+*.dump
+*.pem
+*.key
+*.pfx
+*adminsdk*.json
+*serviceAccount*.json

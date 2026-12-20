@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cyrene
+      POSTGRES_PASSWORD: cyrene_dev
+      POSTGRES_DB: cyrene_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - cyrene_db_data:/var/lib/postgresql/data
+
+volumes:
+  cyrene_db_data:

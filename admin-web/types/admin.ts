@@ -1,0 +1,20 @@
+export type CommandCenter = {
+  updatedAt: string;
+  units: number; owned: number; vacant: number; owners: number;
+  workers: number; guards: number; attendance: number; shifts: number;
+  byStatus: Record<string, number>; review: number; delayed: number; returned: number;
+  visitors: number; complaints: number; emergencies: number; incidents: number; bookings: number; appointments: number;
+  paid: number; overdue: number;
+  qr: { day: number; month: number; year: number; unknown: number };
+  types: { name: string; count: number }[];
+  trend: { month: string; total: number; completed: number }[];
+  workerPerformance: { id: string; name: string; completed: number; active: number; rating: number | null; ratedTasks: number; averageHours: number | null }[];
+  satisfaction: { average: number | null; rated: number; distribution: { stars: number; count: number }[] };
+  upcomingAppointments: { id: string; ownerId: string; ownerName: string; at: string; status: string; notes: string | null }[];
+  upcomingBookings: { id: string; ownerId: string; ownerName: string; facility: string; startsAt: string; endsAt: string; status: string }[];
+  activity: { id: string; action: string; entityType: string; outcome: string; at: string; actor: string | null; actorRole: string | null }[];
+  announcements: { id: string; title: string; type: string; publishedAt: string }[];
+  payments: { paidThisMonth: number; overdue: number; overdueCount: number; pending: number; pendingCount: number; pastDueUnmarked: number; pastDueUnmarkedCount: number };
+};
+export type Notice = { id: string; title: string; body: string; createdAt: string; readAt: string | null };
+export type SearchHit = { type: "owner" | "unit" | "worker" | "security"; id: string; title: string; subtitle: string; href: string };

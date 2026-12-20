@@ -1,0 +1,826 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  OWNER
+  WORKER
+  SECURITY
+  FAMILY
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+model User {
+  managementSent ManagementMessage[] @relation("ManagementSent")
+  managementReceived ManagementMessage[] @relation("ManagementReceived")
+  managementNotices ManagementNotice[] @relation("ManagementNotices")
+  emergenciesReported EmergencyReport[] @relation("EmergencyReporter")
+  emergenciesAcknowledged EmergencyReport[] @relation("EmergencyResponder")
+  id                 String         @id @default(cuid())
+  email              String         @unique
+  phone              String?
+  password           String
+  role               Role
+  status             UserStatus     @default(ACTIVE)
+  mustChangePassword Boolean        @default(false)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  owner              Owner?
+  worker             Worker?
+  security           SecurityStaff?
+  householdMember    HouseholdMember?
+  sessions           Session[]
+  auditLogs          AuditLog[]
+  incidentsReported  Incident[]
+  parcelsReceived    Parcel[]
+  approvedTasks      Task[]           @relation("TaskSupervisor")
+  uploadedMedia      MediaAsset[]
+  pushDeviceTokens   PushDeviceToken[]
+  offlineOperations  OfflineOperation[]
+  residentCasesAssigned ResidentCase[] @relation("ResidentCaseAssignee")
+  residentCaseEvents ResidentCaseEvent[]
+
+  @@index([role])
+}
+
+/// One row per issued refresh token. The access token itself is never stored
+/// (short-lived JWT, verified by signature); only the refresh token's hash is
+/// kept here so a stolen DB dump can't be replayed as a session. Rotated on
+/// every /auth/refresh call: the old row is marked revokedAt and a new row is
+/// created, so reuse of an old refresh token is detectable.
+model Session {
+  id               String    @id @default(cuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id])
+  refreshTokenHash String
+  userAgent        String?
+  ipAddress        String?
+  createdAt        DateTime  @default(now())
+  expiresAt        DateTime
+  revokedAt        DateTime?
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// Fine-grained permission keys (e.g. "owners.manage", "security.verify"),
+/// layered on top of the coarse Role enum. A role with no matching
+/// RolePermission row simply has none of that permission — nothing is
+/// granted implicitly. Seeded once via prisma/seed.ts, read at startup.
+model Permission {
+  id          String           @id @default(cuid())
+  key         String           @unique
+  description String
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  id           String     @id @default(cuid())
+  role         Role
+  permissionId String
+  permission   Permission @relation(fields: [permissionId], references: [id])
+
+  @@unique([role, permissionId])
+  @@index([role])
+}
+
+/// Append-only. Every state-changing admin/security/worker action should
+/// write one row here (login, logout, status change, approval, etc). Never
+/// stores secrets or full request/response bodies — safeMetadata is a small,
+/// pre-redacted JSON blob, not a dump.
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id])
+  action     String
+  entityType String
+  entityId   String?
+  outcome    String
+  requestId  String?
+  occurredAt DateTime @default(now())
+  safeMetadata Json?
+
+  @@index([actorId])
+  @@index([entityType, entityId])
+  @@index([occurredAt])
+}
+
+enum UnitType {
+  APARTMENT
+  STUDIO
+  UNIT
+  VILLA
+}
+
+model Owner {
+  facilityBookings FacilityBooking[]
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id])
+  fullName        String
+  idPhotoUrl      String?
+  contractUrl     String?
+  units           Unit[]
+  payments        Payment[]
+  serviceRequests ServiceRequest[]
+  complaints      Complaint[]
+  appointments    Appointment[]
+  qrInvites       QrInvite[]
+  communityPosts  CommunityPost[]
+  vehicles        Vehicle[]
+  household       HouseholdMember[]
+  ownershipStints Ownership[]
+  parcels         Parcel[]
+  residentCases   ResidentCase[]
+}
+
+model Unit {
+  id         String      @id @default(cuid())
+  type       UnitType
+  block      String?
+  building   String?
+  number     String
+  // Denormalized "current owner" pointer, kept in sync by
+  // OwnersService.transferUnit() whenever a unit changes hands. Every
+  // existing query in this codebase reads this field directly, so it stays
+  // the source of truth for "who owns this unit right now" — Ownership
+  // below is the history trail alongside it, not a replacement for it.
+  // A null ownerId represents a registered unit without a current owner.
+  ownerId    String?
+  owner      Owner?      @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  tasks      Task[]
+  ownership  Ownership[]
+  visitorLogs VisitorLog[]
+  residentCases ResidentCase[]
+
+  @@index([ownerId])
+}
+
+/// History of who owned a unit and when — one row per owner-stint. The
+/// current stint has validTo = null; transferring a unit closes the current
+/// row (sets validTo) and opens a new one, inside the same transaction that
+/// updates Unit.ownerId (see OwnersService.transferUnit). "At most one open
+/// stint per unit" is enforced in that transaction, not by a DB constraint —
+/// Prisma's schema DSL has no partial-unique-index syntax for this version,
+/// and hand-editing a generated migration to add one is a separate, explicit
+/// step for later rather than something silently assumed here.
+model Ownership {
+  id           String    @id @default(cuid())
+  unitId       String
+  unit         Unit      @relation(fields: [unitId], references: [id])
+  ownerId      String
+  owner        Owner     @relation(fields: [ownerId], references: [id])
+  purchasedAt  DateTime?
+  deliveredAt  DateTime?
+  validFrom    DateTime  @default(now())
+  validTo      DateTime?
+  contractFileId String?
+  createdAt    DateTime  @default(now())
+
+  @@index([unitId])
+  @@index([ownerId])
+}
+
+model Vehicle {
+  id          String   @id @default(cuid())
+  ownerId     String
+  owner       Owner    @relation(fields: [ownerId], references: [id])
+  plateNumber String
+  color       String?
+  model       String?
+  createdAt   DateTime @default(now())
+
+  @@index([ownerId])
+  @@index([plateNumber])
+}
+
+/// A FAMILY-role User granted access by an Owner. Membership alone grants
+/// nothing — HouseholdPermission below is the explicit, auditable grant list
+/// ("the owner gave this person exactly these capabilities"), matching the
+/// spec's "لا تعتمد على role وحده" rule one level down: FAMILY is gated by
+/// role AND by which permissions this specific household record holds.
+model HouseholdMember {
+  id           String               @id @default(cuid())
+  ownerId      String
+  owner        Owner                @relation(fields: [ownerId], references: [id])
+  userId       String               @unique
+  user         User                 @relation(fields: [userId], references: [id])
+  fullName     String
+  relationship String
+  createdAt    DateTime             @default(now())
+  permissions  HouseholdPermission[]
+
+  @@index([ownerId])
+}
+
+model HouseholdPermission {
+  id                String          @id @default(cuid())
+  householdMemberId String
+  householdMember   HouseholdMember @relation(fields: [householdMemberId], references: [id])
+  permission        String
+  grantedAt         DateTime        @default(now())
+
+  @@unique([householdMemberId, permission])
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  OVERDUE
+}
+
+model Payment {
+  id      String    @id @default(cuid())
+  ownerId String
+  owner   Owner     @relation(fields: [ownerId], references: [id])
+  amount  Float
+  dueDate DateTime
+  paidAt  DateTime?
+  status  PaymentStatus
+
+  @@index([ownerId])
+  @@index([status])
+}
+
+model ServiceType {
+  id       String @id @default(cuid())
+  name     String
+  category String
+  active Boolean @default(true)
+  description String?
+  requests ServiceRequest[]
+}
+
+enum RequestStatus {
+  PENDING
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model ServiceRequest {
+  id            String        @id @default(cuid())
+  ownerId       String
+  owner         Owner         @relation(fields: [ownerId], references: [id])
+  serviceTypeId String
+  serviceType   ServiceType   @relation(fields: [serviceTypeId], references: [id])
+  scheduledAt   DateTime
+  status        RequestStatus @default(PENDING)
+  task          Task?
+
+  @@index([ownerId])
+  @@index([status])
+  @@index([serviceTypeId])
+}
+
+enum TaskApprovalStatus {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum WorkerStatus {
+  ACTIVE
+  ON_LEAVE
+  SUSPENDED
+}
+
+model Worker {
+  id         String        @id @default(cuid())
+  userId     String        @unique
+  user       User          @relation(fields: [userId], references: [id])
+  fullName   String
+  phone      String?
+  specialty  String
+  // Tags, not a separate entity — a skill here doesn't need its own rating
+  // or metadata yet, so a join table would be structure without payoff.
+  skills     String[]      @default([])
+  status     WorkerStatus  @default(ACTIVE)
+  tasks      Task[]
+  attendance Attendance[]
+  shifts     WorkerShift[]
+}
+
+/// One row per check-in. checkOutAt null = currently clocked in. A worker
+/// can only ever have one open (checkOutAt null) row at a time — enforced in
+/// WorkforceService.checkIn, same app-level-transaction approach as Ownership
+/// above, for the same reason (no partial-unique-index syntax available).
+model Attendance {
+  id           String    @id @default(cuid())
+  workerId     String
+  worker       Worker    @relation(fields: [workerId], references: [id])
+  checkInAt    DateTime  @default(now())
+  checkInLat   Float?
+  checkInLng   Float?
+  checkOutAt   DateTime?
+  checkOutLat  Float?
+  checkOutLng  Float?
+
+  @@index([workerId])
+  @@index([checkInAt])
+}
+
+model Task {
+  id               String          @id @default(cuid())
+  serviceRequestId String          @unique
+  serviceRequest   ServiceRequest  @relation(fields: [serviceRequestId], references: [id])
+  unitId           String
+  unit             Unit            @relation(fields: [unitId], references: [id])
+  workerId         String
+  worker           Worker          @relation(fields: [workerId], references: [id])
+  confirmedTime    DateTime?
+  notifiedOwnerAt  DateTime?
+  startedAt        DateTime?
+  startLat         Float?
+  startLng         Float?
+  endedAt          DateTime?
+  checklist        Json?
+  beforePhotoUrl   String?
+  afterPhotoUrl    String?
+  ownerRating      Int?
+  ownerConfirmed   Boolean         @default(false)
+  notes            String?
+  approvalStatus   TaskApprovalStatus @default(NOT_SUBMITTED)
+  supervisorApprovedById String?
+  supervisorApprovedBy User? @relation("TaskSupervisor", fields: [supervisorApprovedById], references: [id])
+  supervisorApprovedAt DateTime?
+  supervisorNotes String?
+  locationPings   TaskLocationPing[]
+
+  @@index([workerId])
+  @@index([unitId])
+}
+
+model Announcement {
+  id          String   @id @default(cuid())
+  title       String
+  body        String
+  type        String
+  publishedAt DateTime @default(now())
+}
+
+model CommunityPost {
+  id        String             @id @default(cuid())
+  ownerId   String
+  owner     Owner              @relation(fields: [ownerId], references: [id])
+  content   String
+  createdAt DateTime           @default(now())
+  hidden    Boolean @default(false)
+  comments  CommunityComment[]
+
+  @@index([ownerId])
+}
+
+model CommunityComment {
+  id        String        @id @default(cuid())
+  postId    String
+  post      CommunityPost @relation(fields: [postId], references: [id])
+  ownerId   String
+  content   String
+  createdAt DateTime      @default(now())
+
+  @@index([postId])
+}
+
+enum ComplaintStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+model Complaint {
+  id          String          @id @default(cuid())
+  ownerId     String
+  owner       Owner           @relation(fields: [ownerId], references: [id])
+  subject     String
+  description String
+  status      ComplaintStatus @default(OPEN)
+  response    String?
+  createdAt   DateTime        @default(now())
+
+  @@index([ownerId])
+  @@index([status])
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  DONE
+}
+
+model Appointment {
+  id          String            @id @default(cuid())
+  ownerId     String
+  owner       Owner             @relation(fields: [ownerId], references: [id])
+  requestedAt DateTime
+  status      AppointmentStatus @default(PENDING)
+  notes       String?
+
+  @@index([ownerId])
+  @@index([status])
+}
+
+enum QrStatus {
+  PENDING
+  USED
+  EXPIRED
+  CANCELLED
+}
+
+model QrInvite {
+  id          String      @id @default(cuid())
+  ownerId     String
+  owner       Owner       @relation(fields: [ownerId], references: [id])
+  guestName   String
+  createdAt DateTime? @default(now())
+  maxGuests   Int         @default(1)
+  validFrom   DateTime
+  validTo     DateTime
+  status      QrStatus    @default(PENDING)
+  usedAt      DateTime?
+  scannedById String?
+  visitorLog  VisitorLog?
+
+  @@index([ownerId])
+  @@index([status])
+}
+
+model SecurityStaff {
+  id       String          @id @default(cuid())
+  userId   String          @unique
+  user     User            @relation(fields: [userId], references: [id])
+  fullName String
+  shifts   SecurityShift[]
+  patrols  SecurityPatrol[]
+}
+
+model SecurityShift {
+  id            String        @id @default(cuid())
+  securityId    String
+  security      SecurityStaff @relation(fields: [securityId], references: [id])
+  startedAt     DateTime
+  endedAt       DateTime?
+  handoverNotes String?
+  handoverToName String?
+  handoverAt DateTime?
+  handoverChecklist Json?
+
+  @@index([securityId])
+}
+
+model VisitorLog {
+  id          String    @id @default(cuid())
+  name        String?
+  reason      String?
+  plateNumber String?
+  // Kept as a bare column (not dropped) alongside the new `unit` relation
+  // below: V3.0-era rows, if any exist outside this sandbox, may hold a
+  // unitId with no matching FK guarantee. New code reads/writes through
+  // `unit`/`unitId` together; nothing here assumes the column was always
+  // a real foreign key.
+  unitId      String?
+  unit        Unit?     @relation(fields: [unitId], references: [id])
+  qrInviteId  String?   @unique
+  qrInvite    QrInvite? @relation(fields: [qrInviteId], references: [id])
+  enteredAt   DateTime  @default(now())
+  exitedAt    DateTime?
+
+  @@index([enteredAt])
+  @@index([unitId])
+}
+
+enum IncidentSeverity {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum IncidentStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+model Incident {
+  id           String   @id @default(cuid())
+  // Legacy column from before V3.3: never written by any code path (grep
+  // confirms the only pre-existing use of this model was a `.count()`).
+  // Kept nullable rather than dropped — Expand/Contract discipline — in
+  // case a long-lived environment somehow has rows depending on it; new
+  // code uses `reportedByUserId` exclusively. A future migration can drop
+  // this column once that's confirmed empty everywhere it runs.
+  reportedById     String?
+  reportedByUserId String?
+  reportedByUser   User?            @relation(fields: [reportedByUserId], references: [id])
+  description      String
+  photoUrl         String?
+  severity         IncidentSeverity @default(LOW)
+  status           IncidentStatus   @default(OPEN)
+  resolutionNotes  String?
+  resolvedAt       DateTime?
+  createdAt        DateTime         @default(now())
+
+  @@index([status])
+  @@index([reportedByUserId])
+  @@index([createdAt])
+}
+
+enum ParcelStatus {
+  PENDING
+  COLLECTED
+}
+
+// A parcel arriving at the gate/front desk for a resident. Deliberately not
+// a full "locker/marketplace" system (out of scope per the spec's hard
+// constraints) — just the real log-it/collect-it flow security needs today.
+model Parcel {
+  id              String       @id @default(cuid())
+  ownerId         String
+  owner           Owner        @relation(fields: [ownerId], references: [id])
+  description     String
+  photoUrl        String?
+  status          ParcelStatus @default(PENDING)
+  // References User (not SecurityStaff): this endpoint is ADMIN+SECURITY,
+  // and an ADMIN caller has no SecurityStaff row — same reasoning as
+  // Incident.reportedByUserId below.
+  receivedById    String
+  receivedByUser  User         @relation(fields: [receivedById], references: [id])
+  receivedAt      DateTime     @default(now())
+  collectedByName String?
+  collectedAt     DateTime?
+
+  @@index([ownerId])
+  @@index([status])
+  @@index([receivedAt])
+}
+
+model BusRoute {
+  id       String @id @default(cuid())
+  name     String
+  schedule Json
+}
+
+/// Generic idempotency guard: a client resends the same Idempotency-Key
+/// header on retry (flaky mobile network, double-tap), and the handler
+/// returns the first result instead of creating a second row. `scope` keeps
+/// keys from different endpoints from colliding if a client ever reused a
+/// key value. Written in the SAME transaction as the resource it guards, so
+/// a crash between "create the resource" and "record the key" can't happen.
+model IdempotencyKey {
+  id        String   @id @default(cuid())
+  key       String
+  scope     String
+  resultId  String
+  createdAt DateTime @default(now())
+
+  @@unique([scope, key])
+}
+
+model ManagementMessage {
+  id String @id @default(cuid())
+  senderId String
+  sender User @relation("ManagementSent", fields: [senderId], references: [id])
+  recipientId String
+  recipient User @relation("ManagementReceived", fields: [recipientId], references: [id])
+  subject String
+  body String
+  createdAt DateTime @default(now())
+  readAt DateTime?
+  attachments ManagementMessageAttachment[]
+  @@index([recipientId, createdAt])
+  @@index([senderId, createdAt])
+}
+model ManagementNotice {
+  id String @id @default(cuid())
+  recipientId String
+  recipient User @relation("ManagementNotices", fields: [recipientId], references: [id])
+  title String
+  body String
+  createdAt DateTime @default(now())
+  readAt DateTime?
+  @@index([recipientId, createdAt])
+}
+model EmergencyReport {
+  id String @id @default(cuid())
+  reporterId String
+  reporter User @relation("EmergencyReporter", fields: [reporterId], references: [id])
+  category String
+  location String
+  description String
+  status String @default("OPEN")
+  acknowledgedBy String?
+  responder User? @relation("EmergencyResponder", fields: [acknowledgedBy], references: [id])
+  acknowledgedAt DateTime?
+  resolvedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([status, createdAt])
+  @@index([reporterId])
+}
+model ResortFacility {
+  id String @id @default(cuid())
+  name String @unique
+  bookings FacilityBooking[]
+  description String
+  active Boolean @default(true)
+  createdAt DateTime @default(now())
+}
+model FacilityBooking {
+  id String @id @default(cuid())
+  facilityId String
+  facility ResortFacility @relation(fields: [facilityId], references: [id])
+  ownerId String
+  owner Owner @relation(fields: [ownerId], references: [id])
+  startsAt DateTime
+  endsAt DateTime
+  status String @default("PENDING")
+  createdAt DateTime @default(now())
+  @@index([facilityId, startsAt])
+  @@index([ownerId])
+}
+
+
+model TaskLocationPing {
+  id         String   @id @default(cuid())
+  taskId     String
+  task       Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  lat        Float
+  lng        Float
+  accuracyM  Float?
+  recordedAt DateTime @default(now())
+  @@index([taskId, recordedAt])
+}
+
+model WorkerShift {
+  id        String   @id @default(cuid())
+  workerId  String
+  worker    Worker   @relation(fields: [workerId], references: [id])
+  startsAt  DateTime
+  endsAt    DateTime
+  notes     String?
+  status    String   @default("SCHEDULED")
+  createdAt DateTime @default(now())
+  @@index([workerId, startsAt])
+  @@index([status, startsAt])
+}
+
+model SecurityCheckpoint {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  area        String
+  description String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  visits      SecurityCheckpointVisit[]
+  @@index([active, area])
+}
+
+model SecurityPatrol {
+  id         String        @id @default(cuid())
+  securityId String
+  security   SecurityStaff @relation(fields: [securityId], references: [id])
+  startedAt  DateTime      @default(now())
+  endedAt    DateTime?
+  status     String        @default("IN_PROGRESS")
+  notes      String?
+  visits     SecurityCheckpointVisit[]
+  @@index([securityId, startedAt])
+  @@index([status])
+}
+
+model SecurityCheckpointVisit {
+  id           String             @id @default(cuid())
+  patrolId     String
+  patrol       SecurityPatrol     @relation(fields: [patrolId], references: [id], onDelete: Cascade)
+  checkpointId String
+  checkpoint   SecurityCheckpoint @relation(fields: [checkpointId], references: [id])
+  lat          Float?
+  lng          Float?
+  notes        String?
+  photoUrl     String?
+  visitedAt    DateTime @default(now())
+  @@index([patrolId, visitedAt])
+  @@index([checkpointId, visitedAt])
+}
+
+model PushDeviceToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  platform  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  lastSeenAt DateTime @default(now())
+  @@index([userId])
+}
+
+model MediaAsset {
+  id           String   @id @default(cuid())
+  uploadedById String
+  uploadedBy   User     @relation(fields: [uploadedById], references: [id])
+  originalName String
+  storageName  String   @unique
+  mimeType     String
+  sizeBytes    Int
+  createdAt    DateTime @default(now())
+  messageAttachments ManagementMessageAttachment[]
+  @@index([uploadedById, createdAt])
+}
+
+model ManagementMessageAttachment {
+  id          String @id @default(cuid())
+  messageId   String
+  message     ManagementMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  mediaAssetId String
+  mediaAsset  MediaAsset @relation(fields: [mediaAssetId], references: [id])
+  @@unique([messageId, mediaAssetId])
+  @@index([mediaAssetId])
+}
+
+model OfflineOperation {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  operationId String
+  action      String
+  payload     Json
+  resultId    String?
+  status      String   @default("SYNCED")
+  createdAt   DateTime @default(now())
+  syncedAt    DateTime @default(now())
+  @@unique([userId, operationId])
+  @@index([userId, syncedAt])
+}
+
+/// Published information for the resident app. This is content, not a booking or payment.
+model ResidentContent {
+  id          String   @id @default(cuid())
+  kind        String
+  title       String
+  description String
+  published   Boolean  @default(false)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  createdAt   DateTime @default(now())
+  cases       ResidentCase[]
+  @@index([kind, published])
+}
+
+model ResidentCase {
+  id                     String   @id @default(cuid())
+  kind                   String
+  status                 String   @default("OPEN")
+  details                String
+  ownerId                String
+  owner                  Owner    @relation(fields: [ownerId], references: [id])
+  unitId                 String
+  unit                   Unit     @relation(fields: [unitId], references: [id])
+  contentId              String?
+  content                ResidentContent? @relation(fields: [contentId], references: [id])
+  assignedSecurityUserId String?
+  assignedSecurityUser   User? @relation("ResidentCaseAssignee", fields: [assignedSecurityUserId], references: [id])
+  startsAt               DateTime?
+  endsAt                 DateTime?
+  createdAt              DateTime @default(now())
+  events                 ResidentCaseEvent[]
+  @@index([ownerId, createdAt])
+  @@index([status, kind])
+  @@index([assignedSecurityUserId, status])
+}
+
+model ResidentCaseEvent {
+  id          String   @id @default(cuid())
+  caseId      String
+  residentCase ResidentCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  actorId     String
+  actor       User @relation(fields: [actorId], references: [id])
+  actorRole   String
+  action      String
+  note        String
+  createdAt   DateTime @default(now())
+  @@index([caseId, createdAt])
+}
+
+model AdminRecord {
+  kind String
+  entityId String
+  code String?
+  data Json @default("{}")
+  updatedAt DateTime @default(now())
+  @@id([kind, entityId])
+  @@unique([kind, code])
+}

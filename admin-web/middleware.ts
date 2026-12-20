@@ -3,7 +3,9 @@ import type { NextRequest } from "next/server";
 import { jwtVerify } from "jose";
 
 const PUBLIC_PATHS = ["/login", "/auth-session", "/forgot-password"];
-const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET ?? "dev-secret-change-me");
+const JWT_SECRET = new TextEncoder().encode(
+  process.env.JWT_SECRET ?? (process.env.NODE_ENV === "production" ? "" : "dev-secret-change-me")
+);
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -19,6 +21,7 @@ export async function middleware(request: NextRequest) {
   }
 
   try {
+    if (!JWT_SECRET.length) throw new Error("Missing JWT_SECRET");
     const { payload } = await jwtVerify(token, JWT_SECRET);
     if (payload.role !== "ADMIN") {
       return NextResponse.redirect(new URL("/login", request.url));

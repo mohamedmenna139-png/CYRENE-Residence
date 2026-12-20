@@ -1,7 +1,9 @@
 import { cookies } from "next/headers";
 import { jwtVerify } from "jose";
 
-const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET ?? "dev-secret-change-me");
+const JWT_SECRET = new TextEncoder().encode(
+  process.env.JWT_SECRET ?? (process.env.NODE_ENV === "production" ? "" : "dev-secret-change-me")
+);
 const COOKIE_NAME = "cyrene_session";
 
 export type SessionPayload = {
@@ -31,6 +33,7 @@ export async function getSession(): Promise<SessionPayload | null> {
   if (!token) return null;
 
   try {
+    if (!JWT_SECRET.length) throw new Error("Missing JWT_SECRET");
     const { payload } = await jwtVerify(token, JWT_SECRET);
     return payload as unknown as SessionPayload;
   } catch {
